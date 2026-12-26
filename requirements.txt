@@ -1,0 +1,9 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+numpy
+pandas
+pydantic>=2
+supabase>=2
+python-dotenv
+streamlit>=1.40
+plotly>=5
