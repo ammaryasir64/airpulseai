@@ -39,3 +39,59 @@ def sub_index(conc, breakpoints):
             conc = max(conc, c_low)
             return round((i_high - i_low) / (c_high - c_low) * (conc - c_low) + i_low)
     return 500
+
+
+def clean(rows: list[dict]) -> pd.DataFrame:
+    """Validate karo, forecast aur duplicate rows hatao, AQI ek hi formula se banao."""
+    good = []
+    for row in rows:
+        try:
+            good.append(Reading.model_validate(row).model_dump())
+        except ValidationError:
+            pass
+    print(f"Rows mili: {len(rows)}, invalid: {len(rows) - len(good)}")
+    df = pd.DataFrame(good)
+    # time Pakistan time hai; fetched_at UTC hai, is liye usay bhi Pakistan time banao
+    df["time"] = pd.to_datetime(df["time"])
+    df["fetched_at"] = (pd.to_datetime(df["fetched_at"], utc=True)
+                        .dt.tz_convert("Asia/Karachi").dt.tz_localize(None))
+    df = df[df["time"] <= df["fetched_at"]].copy()  # baad wale ghante forecast thay
+    df = (df.sort_values(["city", "time", "fetched_at"])
+            .drop_duplicates(["city", "time"], keep="last")
+            .reset_index(drop=True))
+    df["aqi"] = pd.concat([df["pm2_5"].apply(sub_index, breakpoints=PM25_BP),
+                           df["pm10"].apply(sub_index, breakpoints=PM10_BP)], axis=1).max(axis=1)
+    return df[["city", "time", "pm2_5", "pm10", "aqi"]]
+
+
+def load(cities=None, since=None, until=None) -> pd.DataFrame:
+    """Sirf zaroori rows: dashboard ek city aur recent `since` de sakta hai."""
+    from supabase import create_client
+
+    url, key = os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY")
+    if not url or not key:
+        raise RuntimeError("SUPABASE_URL aur SUPABASE_KEY .env mein likhein.")
+    client = create_client(url, key)
+    rows, last_id = [], 0
+    while True:  # 1000-1000 ke batches
+        query = (client.table(TABLE).select("id,city,time,fetched_at,pm2_5,pm10")
+                 .in_("city", cities or CITIES).gt("id", last_id))
+        if since:
+            query = query.gte("time", since)
+        if until:
+            query = query.lte("time", until)
+        page = query.order("id").limit(1000).execute().data
+        if not page:
+            break
+        rows += page
+        last_id = page[-1]["id"]
+    if not rows:
+        raise RuntimeError("Koi row nahi mili.")
+    return clean(rows)
+
+
+if __name__ == "__main__":
+    df = load(until=DATA_END)
+    print(df.groupby("city").agg(rows=("time", "size"), first=("time", "min"), last=("time", "max")))
+    print("Total:", len(df), "| Duplicates:", int(df.duplicated(["city", "time"]).sum()),
+          "| Missing AQI:", int(df["aqi"].isna().sum()))
