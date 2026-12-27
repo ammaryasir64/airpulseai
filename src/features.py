@@ -41,3 +41,34 @@ def origin_features(df: pd.DataFrame) -> pd.DataFrame:
         f.insert(0, "city", city)
         parts.append(f.dropna().rename_axis("origin").reset_index())
     return pd.concat(parts, ignore_index=True)
+
+
+def make_dataset(df: pd.DataFrame) -> pd.DataFrame:
+    """Features ke sath T+1 se T+24 tak ka asal AQI."""
+    x = origin_features(df)
+    targets = []
+    for city, group in df.groupby("city"):
+        aqi = hourly(group)["aqi"]
+        t = pd.DataFrame({name: aqi.shift(-h) for h, name in enumerate(TARGETS, 1)})
+        t.insert(0, "city", city)
+        targets.append(t.rename_axis("origin").reset_index())
+    data = x.merge(pd.concat(targets), on=["city", "origin"]).dropna()
+    return data.sort_values(["origin", "city"]).reset_index(drop=True)
+
+
+def split(data: pd.DataFrame):
+    last_target = data["origin"] + pd.Timedelta(hours=HORIZON)
+    train = data[last_target < TRAIN_BEFORE]
+    val = data[(data["origin"] >= VAL_START) & (last_target < VAL_BEFORE)]
+    test = data[data["origin"] >= TEST_START]
+    return train, val, test
+
+
+def arrays(part: pd.DataFrame):
+    return (part[FEATURES].to_numpy("float32"), part[TARGETS].to_numpy("float32"))
+
+
+if _name_ == "_main_":
+    for name, part in zip(["train", "validation", "test"], split(make_dataset(load(until=DATA_END)))):
+        X, Y = arrays(part)
+        print(f"{name:11s} X={X.shape} Y={Y.shape}  origins {part.origin.min()} -> {part.origin.max()}")
