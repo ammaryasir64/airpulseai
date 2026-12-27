@@ -1,0 +1,43 @@
+"""Features (24 inputs), targets (24 outputs) aur chronological split.
+Test: python -m src.features
+"""
+import numpy as np
+import pandas as pd
+
+from .data import CITIES, DATA_END, load
+
+LAGS = [0, 1, 2, 24]  # 0 = abhi ki reading (T)
+HORIZON = 24
+BASE = ["pm2_5", "pm10", "aqi"]
+FEATURES = ([f"{c}_lag{k}" for c in BASE for k in LAGS]
+            + [f"city_{c}" for c in CITIES]
+            + ["hour_sin", "hour_cos", "day_sin", "day_cos"])
+TARGETS = [f"aqi_t+{h}" for h in range(1, HORIZON + 1)]
+
+TRAIN_BEFORE = pd.Timestamp("2026-12-07")  # train ke targets is se pehle
+VAL_START, VAL_BEFORE = pd.Timestamp("2026-12-08"), pd.Timestamp("2026-12-16")
+TEST_START = pd.Timestamp("2026-12-17")
+
+
+def hourly(group: pd.DataFrame) -> pd.DataFrame:
+    """Har ghante ki ek row; gayab ghante NaN rehte hain, taake lag sahi ghante se aaye."""
+    return group.set_index("time").sort_index()[BASE].astype(float).asfreq("h")
+
+
+def origin_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Sirf time T tak ki maloomat. Dashboard bhi yehi function use karega."""
+    parts = []
+    for city, group in df.groupby("city"):
+        g = hourly(group)
+        f = pd.DataFrame(index=g.index)
+        for column in BASE:
+            for k in LAGS:
+                f[f"{column}_lag{k}"] = g[column].shift(k)  # peeche ki taraf
+        for name in CITIES:
+            f[f"city_{name}"] = float(name == city)
+        hour, day = 2 * np.pi * g.index.hour / 24, 2 * np.pi * g.index.day_of_week / 7
+        f["hour_sin"], f["hour_cos"] = np.sin(hour), np.cos(hour)
+        f["day_sin"], f["day_cos"] = np.sin(day), np.cos(day)
+        f.insert(0, "city", city)
+        parts.append(f.dropna().rename_axis("origin").reset_index())
+    return pd.concat(parts, ignore_index=True)
