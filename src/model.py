@@ -14,14 +14,14 @@ AQI_NOW = FEATURES.index("aqi_lag0")
 class AQIDataset(Dataset):
     """Ek sample = (24 features, aglay 24 ghanton ka AQI)."""
 
-    def __init__(self, X, Y):
+    def _init_(self, X, Y):
         self.X = torch.tensor(X, dtype=torch.float32)
         self.Y = torch.tensor(Y, dtype=torch.float32)
 
-    def __len__(self):
+    def _len_(self):
         return len(self.X)
 
-    def __getitem__(self, i):
+    def _getitem_(self, i):
         return self.X[i], self.Y[i]
 
 
@@ -34,8 +34,8 @@ def make_loader(part, batch_size, shuffle=False):
 class MLP(nn.Module):
     """24 -> 128 (ReLU) -> 64 (ReLU) -> 24. Andar scaling karta hai, output asal AQI mein."""
 
-    def __init__(self, hidden=(128, 64), dropout=0.0, delta=False):
-        super().__init__()
+    def _init_(self, hidden=(128, 64), dropout=0.0, delta=False):
+        super()._init_()
         self.delta = delta  # True: model "abhi ke AQI se kitni tabdeeli" seekhta hai
         layers, size = [], len(FEATURES)
         for width in hidden:
@@ -62,3 +62,30 @@ class MLP(nn.Module):
     def forward(self, x):
         out = self.net((x - self.x_mean) / self.x_std) * self.y_std + self.y_mean
         return out + x[:, [AQI_NOW]] if self.delta else out  # shape [batch, 24]
+
+
+if _name_ == "_main_":
+    from .data import DATA_END, load
+    from .features import make_dataset, split
+
+    torch.manual_seed(SEED)
+    train = split(make_dataset(load(until=DATA_END)))[0]
+    model = MLP()
+    model.fit_scaler(*arrays(train))
+    loss_fn = nn.MSELoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+
+    xb, yb = next(iter(make_loader(train, 64, shuffle=True)))
+    print("input ", tuple(xb.shape), "| target", tuple(yb.shape))
+    h = (xb - model.x_mean) / model.x_std
+    for layer in model.net:
+        h = layer(h)
+        print(f"{layer._class.name_:8s} -> {tuple(h.shape)}")
+
+    model.train()
+    optimizer.zero_grad()           # purane gradients saaf
+    loss = loss_fn(model(xb), yb)   # forward pass aur loss
+    loss.backward()                 # gradients nikalo
+    optimizer.step()                # weights update
+    print(f"loss {loss.item():.1f} | first layer gradient norm {model.net[0].weight.grad.norm().item():.1f}")
+    print("trainable parameters:", sum(p.numel() for p in model.parameters()))
