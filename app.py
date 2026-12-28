@@ -74,3 +74,83 @@ def history_data(city):
 @st.cache_resource(show_spinner=False)
 def get_model():
     return load_model()
+
+
+ADVICE = {"Good": "Air quality is good. Enjoy outdoor activities.",
+          "Moderate": "Sensitive people should watch for symptoms.",
+          "Unhealthy for sensitive groups": "Children and asthma patients should limit long outdoor activity.",
+          "Unhealthy": "Limit outdoor exertion and consider a mask.",
+          "Very unhealthy": "Stay indoors where possible and keep windows closed.",
+          "Hazardous": "Avoid going outside."}
+
+
+def loader(slot, text):
+    slot.markdown(f"<div class='loader'><div class='ring'></div><b>{text}</b></div>", unsafe_allow_html=True)
+
+
+@st.dialog("Forecast ready")
+def summary(city, table):
+    peak = table.loc[table.aqi.idxmax()]
+    name, color = band(peak.aqi)
+    card(st, f"Highest forecast in {city}", f"{peak.aqi:.0f}", f"{name}, {peak.time:%d %b %H:%M}", color)
+    st.info(ADVICE[name])
+    if st.button("See full forecast", type="primary", width="stretch"):
+        st.rerun()
+
+
+@st.dialog("Health advice")
+def health(value):
+    name, color = band(value)
+    card(st, "Current AQI", f"{value:.0f}", name, color)
+    st.write(ADVICE[name])
+
+
+@st.dialog("City comparison", width="large")
+def comparison():
+    last = recent_data().sort_values("time").groupby("city").tail(1).sort_values("aqi")
+    chart(px.bar(last, x="aqi", y="city", orientation="h", color="aqi",
+                 color_continuous_scale="Turbo", hover_data=["time"]), 420)
+
+
+def performance_section():
+    m = read("metrics.json")
+    for col, key in zip(st.columns(3), ["MAE", "RMSE", "R2"]):
+        card(col, f"Test {key}", f"{m['model'][key]:.2f}", f"Persistence: {m['persistence'][key]:.2f}")
+    chart(px.line(pd.DataFrame({"hours ahead": range(1, 25), "MLP": m["horizon_mae"],
+                                "Persistence": m["horizon_mae_persistence"]}),
+                  x="hours ahead", y=["MLP", "Persistence"], title="Test MAE by horizon"))
+    worse = [h for h, (p, n) in enumerate(zip(m["horizon_mae"], m["horizon_mae_persistence"]), 1) if p > n]
+    if worse:
+        st.warning(f"The model is worse than persistence at these hours ahead: {worse}")
+    loss = pd.DataFrame(read("history.json"))
+    loss.index += 1
+    chart(px.line(loss, title="Training and validation loss (best run)"))
+    for image in ["actual_vs_predicted.png", "residuals.png"]:
+        st.image(str(ARTIFACTS / image))
+
+
+def mlflow_section():
+    runs = pd.DataFrame(read("experiments.json")).sort_values("val_mae")
+    best = read("best_run.json")
+    st.success(f"Best run: {best['run']} (validation MAE {best['val_mae']:.2f}), chosen on validation only.")
+    chart(px.bar(runs, x="run", y="val_mae", title="Validation MAE per run"))
+    st.dataframe(runs.drop(columns="run_id").astype({"hidden": str}), hide_index=True)
+    st.caption("Summary exported from MLflow. The full MLflow UI runs locally.")
+
+
+@st.dialog("Model performance", width="large")
+def performance_dialog():
+    performance_section()
+
+
+@st.dialog("MLflow experiments", width="large")
+def mlflow_dialog():
+    mlflow_section()
+
+
+st.markdown("<div class='hero'><h1>AIRPULSE AI</h1>24-hour air quality forecasting with a PyTorch neural network</div>",
+            unsafe_allow_html=True)
+
+left, right = st.columns([3, 1], vertical_alignment="bottom")
+city = left.selectbox("Select your city", CITIES, index=CITIES.index("Lahore"))
+clicked = right.button("Predict", type="primary", width="stretch")
