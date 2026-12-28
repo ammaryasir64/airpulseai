@@ -14,14 +14,14 @@ AQI_NOW = FEATURES.index("aqi_lag0")
 class AQIDataset(Dataset):
     """Ek sample = (24 features, aglay 24 ghanton ka AQI)."""
 
-    def _init_(self, X, Y):
+    def __init__(self, X, Y):
         self.X = torch.tensor(X, dtype=torch.float32)
         self.Y = torch.tensor(Y, dtype=torch.float32)
 
-    def _len_(self):
+    def __len__(self):
         return len(self.X)
 
-    def _getitem_(self, i):
+    def __getitem__(self, i):
         return self.X[i], self.Y[i]
 
 
@@ -80,7 +80,7 @@ if __name__ == "__main__":
     h = (xb - model.x_mean) / model.x_std
     for layer in model.net:
         h = layer(h)
-        print(f"{layer._class.name_:8s} -> {tuple(h.shape)}")
+        print(f"{layer.__class__.__name__:8s} -> {tuple(h.shape)}")
 
     model.train()
     optimizer.zero_grad()           # purane gradients saaf
