@@ -48,7 +48,7 @@ def forecast(df, model):
     return origin, pd.DataFrame({"hours_ahead": range(1, 25), "time": times, "aqi": pred.round()})
 
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     city = next((a for a in sys.argv[1:] if not a.startswith("-")), "Lahore")
     if "--mlflow" in sys.argv:
         os.environ.setdefault("MLFLOW_ALLOW_MODEL_CODE_EXECUTION", "true")
