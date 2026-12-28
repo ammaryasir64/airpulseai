@@ -34,8 +34,8 @@ def make_loader(part, batch_size, shuffle=False):
 class MLP(nn.Module):
     """24 -> 128 (ReLU) -> 64 (ReLU) -> 24. Andar scaling karta hai, output asal AQI mein."""
 
-    def _init_(self, hidden=(128, 64), dropout=0.0, delta=False):
-        super()._init_()
+    def __init__(self, hidden=(128, 64), dropout=0.0, delta=False):
+        super().__init__()
         self.delta = delta  # True: model "abhi ke AQI se kitni tabdeeli" seekhta hai
         layers, size = [], len(FEATURES)
         for width in hidden:
