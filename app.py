@@ -154,3 +154,103 @@ st.markdown("<div class='hero'><h1>AIRPULSE AI</h1>24-hour air quality forecasti
 left, right = st.columns([3, 1], vertical_alignment="bottom")
 city = left.selectbox("Select your city", CITIES, index=CITIES.index("Lahore"))
 clicked = right.button("Predict", type="primary", width="stretch")
+
+slot = st.empty()
+loader(slot, "Reading the air...")
+try:
+    df = recent_data(city).sort_values("time")
+    history = history_data(city).set_index("time")
+except Exception as e:
+    slot.empty()
+    st.error(f"Data is unavailable: {e}")
+    st.stop()
+slot.empty()
+
+popup = None
+now = df.iloc[-1]
+age = (pakistan_now() - now.time).total_seconds() / 3600
+name, color = band(now.aqi)
+
+st.subheader("Current air quality")
+st.caption(f"Last data: {now.time:%d %b, %H:%M} Pakistan time ({age:.0f} hours ago)")
+a, b, c, d = st.columns(4)
+card(a, "Current AQI", f"{now.aqi:.0f}", "US AQI scale", color)
+card(b, "PM2.5", f"{now.pm2_5:.1f}", "µg/m³")
+card(c, "PM10", f"{now.pm10:.1f}", "µg/m³")
+card(d, "Category", name.replace(" for sensitive groups", " (sensitive)"), "Based on current AQI", color)
+if a.button("Health advice", width="stretch"):
+    popup = lambda: health(now.aqi)
+
+st.subheader("24-hour AQI forecast")
+if clicked:
+    st.session_state.pop("result", None)
+    if age > 24:
+        st.error("Readings are more than 24 hours old, so no forecast is shown.")
+    else:
+        busy = st.empty()
+        loader(busy, f"Forecasting {city}...")
+        try:
+            origin, table = forecast(df, get_model())
+            st.session_state["result"] = (city, origin, table)
+            st.toast(f"Forecast ready for {city}")
+            popup = lambda: summary(city, table)
+        except Exception as e:
+            st.error(f"Forecast failed: {e}")
+        busy.empty()
+
+saved = st.session_state.get("result")
+if not saved or saved[0] != city:
+    st.info("Press Predict to see the next 24 hours.")
+else:
+    _, origin, table = saved
+    hour = st.select_slider("Hours ahead", list(range(1, 25)), 1, format_func=lambda h: f"+{h} h")
+    point, peak = table.iloc[hour - 1], table.loc[table.aqi.idxmax()]
+    low = table.loc[table.aqi.idxmin()]
+    a, b, c = st.columns(3)
+    card(a, f"Predicted AQI, +{hour} h", f"{point.aqi:.0f}", f"{band(point.aqi)[0]}, {point.time:%H:%M}", band(point.aqi)[1])
+    card(b, "Highest in 24 hours", f"{peak.aqi:.0f}", f"{peak.time:%d %b, %H:%M}", band(peak.aqi)[1])
+    card(c, "Lowest in 24 hours", f"{low.aqi:.0f}", f"{low.time:%d %b, %H:%M}", band(low.aqi)[1])
+
+    line_col, gauge_col = st.columns([2, 1])
+    past = df[df.time <= origin].tail(48)
+    current = past.aqi.iloc[-1]
+    fig = go.Figure()
+    fig.add_scatter(x=past.time, y=past.aqi, name="Actual", line=dict(color="#e2e8f0", width=3))
+    fig.add_scatter(x=table.time, y=table.aqi, name="Predicted", mode="lines+markers",
+                    line=dict(color="#22d3ee", dash="dash"))
+    fig.add_hline(y=current, line_dash="dot", line_color="#eab308", annotation_text=f"Current {current:.0f}")
+    fig.update_layout(title="Current AQI and next 24 hours")
+    with line_col:
+        chart(fig)
+    steps = [{"range": [lo, x[0]], "color": x[2]} for lo, x in zip([0] + [x[0] for x in BANDS], BANDS)]
+    with gauge_col:
+        chart(go.Figure(go.Indicator(mode="gauge+number", value=float(point.aqi), title={"text": "Forecast gauge"},
+                                     gauge={"axis": {"range": [0, 500]}, "bar": {"color": "white"}, "steps": steps})))
+    with st.expander("Hourly forecast table", expanded=True):
+        st.dataframe(pd.DataFrame({"Hours ahead": table.hours_ahead, "Time": table.time.dt.strftime("%d %b %H:%M"),
+                                   "Predicted AQI": table.aqi.astype(int),
+                                   "Category": [band(v)[0] for v in table.aqi]}), hide_index=True, height=320)
+
+st.subheader("Historical trends")
+daily = history[["aqi", "pm2_5", "pm10"]].resample("D").mean()
+left, right = st.columns(2)
+with left:
+    chart(px.area(daily["aqi"], title="Daily average AQI"))
+with right:
+    chart(px.line(daily[["pm2_5", "pm10"]], title="Daily PM2.5 and PM10"))
+with left:
+    chart(px.line(history["aqi"].resample("W").mean(), title="Weekly average AQI", markers=True))
+with right:
+    chart(px.bar(history.groupby(history.index.hour)["aqi"].mean(), title="Average AQI by hour of day"))
+
+st.subheader("Explore")
+for col, (label, action) in zip(st.columns(3), [("City comparison", comparison),
+                                                 ("Model performance", performance_dialog),
+                                                 ("MLflow experiments", mlflow_dialog)]):
+    if col.button(label, width="stretch"):
+        popup = action
+if popup:
+    try:
+        popup()
+    except Exception as e:
+        st.error(f"Unavailable: {e}")
