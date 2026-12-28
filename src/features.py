@@ -68,7 +68,7 @@ def arrays(part: pd.DataFrame):
     return (part[FEATURES].to_numpy("float32"), part[TARGETS].to_numpy("float32"))
 
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     for name, part in zip(["train", "validation", "test"], split(make_dataset(load(until=DATA_END)))):
         X, Y = arrays(part)
         print(f"{name:11s} X={X.shape} Y={Y.shape}  origins {part.origin.min()} -> {part.origin.max()}")
