@@ -33,7 +33,7 @@ def save(fig, name):
     plt.close(fig)
 
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     metrics_file = ARTIFACTS / "metrics.json"
     if metrics_file.exists():
         sys.exit("metrics.json pehle se hai: test set ek dafa score ho chuka.")
