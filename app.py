@@ -39,3 +39,38 @@ button[kind="primary"]:hover {transform:scale(1.06);box-shadow:0 0 28px #22d3ee}
 
 BANDS = [(50, "Good", "#22c55e"), (100, "Moderate", "#eab308"), (150, "Unhealthy for sensitive groups", "#f97316"),
          (200, "Unhealthy", "#ef4444"), (300, "Very unhealthy", "#a855f7"), (500, "Hazardous", "#f43f5e")]
+
+
+def band(v):
+    return next((n, c) for top, n, c in BANDS if v <= top)
+
+
+def card(col, label, value, note, color="#38bdf8"):
+    col.markdown(f"<div class='card' style='--c:{color}'><small>{label}</small><b>{value}</b><small>{note}</small></div>",
+                 unsafe_allow_html=True)
+
+
+def chart(fig, height=360):
+    fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=height,
+                      margin=dict(l=40, r=40, t=80, b=10),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0))
+    st.plotly_chart(fig)
+
+
+def read(name):
+    return json.loads((ARTIFACTS / name).read_text())
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def recent_data(city=None):
+    return recent([city] if city else CITIES)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def history_data(city):
+    return load([city])
+
+
+@st.cache_resource(show_spinner=False)
+def get_model():
+    return load_model()
