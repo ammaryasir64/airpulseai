@@ -64,7 +64,7 @@ class MLP(nn.Module):
         return out + x[:, [AQI_NOW]] if self.delta else out  # shape [batch, 24]
 
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     from .data import DATA_END, load
     from .features import make_dataset, split
 
